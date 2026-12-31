@@ -149,7 +149,7 @@ Built in the order the brief asks for: design system and home page first (6, 7),
 - [x] 13. Second language
 - [x] 14. SEO files, security headers
 - [x] 15. Docker images with build arguments, production compose, Nginx config for both hostnames, nightly job, runbook — tried locally with the real images behind Nginx
-- [ ] 16. Tests, reviewer agents, fixes, documentation
+- [x] 16. Tests, reviewer agents, fixes, documentation
 
 ## Test plan
 | Acceptance criterion | Level | Cases |
@@ -269,3 +269,38 @@ Both reviewers looked at the changes of the second round. Again no way was found
 Accepted, because they are rare and nothing gets lost that the visitor has typed:
 - Two links tapped in a row, each before the scripts are ready, lose the campaign.
 - When the answer to an enquiry arrives after a change of the language, only the first page confirms it. Sending it again from the second page does not store it twice.
+
+### Fourth round (2026-12-31)
+Both reviewers looked only at the changes of the third round. One finding was of medium weight, the others were small, and again an outsider had no way to reach enquiries.
+
+| Finding | Change |
+|---|---|
+| "Try an activity" did nothing at every second tap, and the page that was opened next started in the middle | our own code follows every link to a place in the open page |
+| After "Skip to content" the browser's Back button changed the address, but not the page | the same |
+| Two changes of a status at the same time, or a filter chosen in between, could bring an old status back into the list | every change stops lists that are on their way; they are loaded again after the last one |
+| Signing out hid that a change of a status had failed, and lost one that was chosen while it was still waiting | the list is locked, all changes are waited for, and the sign-in form says when one was not saved |
+| The late answer to an enquiry emptied a form in which the visitor had begun the next one | it only counts for what was sent |
+| A page that came back after a night in the background showed the enquiries until the API answered, up to 41 seconds | after 12 hours, as long as a session lasts, it hides them before it asks |
+| When a colleague had signed in in another tab, the old list stayed until the answer came | the tab forgets it at once |
+| A command that the administrator mistyped was repeated with the phone number, and the server's log keeps that | the message no longer contains what was typed |
+
+Accepted, because they are rare and nothing gets lost that the visitor has typed:
+- Someone who leaves the page while the enquiry is being sent and comes back through another link sees neither a confirmation nor a failure. Sending the same details again does not store them twice.
+- Details that were sent without an answer, changed, sent, changed back and sent again may be stored twice.
+- Someone who comes back with changed details while the first enquiry still waits for its answer has to wait for that answer, 20 seconds at most.
+- Between 15 minutes and 12 hours in the background, the team page shows the list until the API answers, normally for less than a second. Hiding it each time would cost the member the place in the list and the search result.
+
+### Fifth round (2026-12-31)
+Both reviewers looked at the changes of the fourth round. They found nothing that broke and nothing that stands in the way of using them. What was small and quick to do is done:
+
+| Finding | Change |
+|---|---|
+| Whoever clicked "Sign out" and closed the window while a change was still being saved stayed signed in for up to 12 hours | closing the window signs out at once |
+| A CSV file that finished loading after the click on "Sign out" was still saved | not any more |
+| A late refusal of what the member before had asked for threw out whoever had just signed in, on the screen only | it no longer counts for the next session |
+| A phone number that the operator typed too early or pasted twice reached the server's log | the command runs without a terminal in the container (`-T`), tried with the production image |
+| A correction that a visitor typed while the enquiry was being sent was lost | the fields wait for the answer |
+
+Known and left for a later update, because no data is lost or stored wrongly:
+- After "Try an activity" and a further page, Back leads to the activity in Chrome, not to the exact place that the visitor had left.
+- A filter that is chosen in the second in which a status is being saved can show an old list until it is loaded again, for example when the member returns to the tab.

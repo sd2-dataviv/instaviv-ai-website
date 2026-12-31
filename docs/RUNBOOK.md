@@ -35,7 +35,7 @@ If a port is taken, set `WEB_PORT` or `API_PORT` in `.env` and the same number i
 
 **Get the project and write the settings.**
 ```bash
-git clone <address of the repository> /opt/instaviv-ai && cd /opt/instaviv-ai
+git clone https://github.com/sd2-dataviv/instaviv-ai-website.git /opt/instaviv-ai && cd /opt/instaviv-ai
 install -m 600 /dev/null .env
 openssl rand -hex 24                  # a password for the database
 nano .env
