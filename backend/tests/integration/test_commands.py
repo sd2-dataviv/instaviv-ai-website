@@ -137,6 +137,19 @@ async def test_impossible_requests_are_explained(
     assert message in shown
 
 
+@pytest.mark.parametrize("option", [(), ("--id",)])
+def test_arguments_that_do_not_fit_are_not_repeated(
+    capsys: pytest.CaptureFixture[str], option: tuple[str, ...]
+) -> None:
+    """They can be somebody's phone number, and the server keeps the output."""
+    with pytest.raises(SystemExit) as end:
+        cli.main(["delete-enquiries", *option, "+919000012345"])
+    assert end.value.code == 2
+    shown = "".join(capsys.readouterr())
+    assert "9000012345" not in shown
+    assert "Nothing was done" in shown
+
+
 async def test_delete_shows_all_matches_without_contact_details_first(
     run: Run, db: AsyncSession
 ) -> None:

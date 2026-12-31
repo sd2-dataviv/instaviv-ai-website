@@ -9,6 +9,7 @@ import logging
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from getpass import getpass
+from typing import NoReturn
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -130,8 +131,15 @@ def purge_enquiries(_: argparse.Namespace, settings: Settings) -> None:
     print(f"Deleted {count} enquiries older than {days} days.")
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        """The message can repeat a phone number, and the server keeps what is shown here."""
+        self.print_usage(sys.stderr)
+        self.exit(2, "These arguments do not fit. Nothing was done. Add --help to see what does.\n")
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m app.cli", description="InstaViv AI commands")
+    parser = _Parser(prog="python -m app.cli", description="InstaViv AI commands")
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
 
     def command(name: str, run: Command, summary: str) -> argparse.ArgumentParser:
