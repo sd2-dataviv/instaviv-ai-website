@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(uv run pytest *)",
+      "Bash(uv run ruff *)",
+      "Bash(uv run mypy *)",
+      "Bash(uv run alembic current *)",
+      "Bash(uv run alembic history *)",
+      "Bash(uv run alembic heads *)",
+      "Bash(uv sync *)",
+      "Bash(npm test *)",
+      "Bash(npm run lint *)",
+      "Bash(npm run typecheck *)",
+      "Bash(npm run format *)",
+      "Bash(npm run build *)",
+      "Bash(npx vitest *)",
+      "Bash(npx playwright test *)",
+      "Bash(docker compose ps *)",
+      "Bash(docker compose logs *)",
+      "Bash(docker compose config *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./**/.env)",
+      "Read(./**/.env.local)",
+      "Read(./**/.env.development)",
+      "Read(./**/.env.production)",
+      "Read(./**/.env.staging)",
+      "Read(./**/.env.test)",
+      "Read(./**/.env.*.local)",
+      "Read(./**/*.der)",
+      "Read(./**/*.jks)",
+      "Read(./**/*.kdbx)",
+      "Read(./**/*.key)",
+      "Read(./**/*.keystore)",
+      "Read(./**/*.ovpn)",
+      "Read(./**/*.p12)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.pfx)",
+      "Read(./**/*.tfstate)",
+      "Read(./**/*.tfstate.backup)",
+      "Read(./**/*.tfvars)",
+      "Read(./**/id_rsa*)",
+      "Read(./**/id_dsa*)",
+      "Read(./**/id_ecdsa*)",
+      "Read(./**/id_ed25519*)",
+      "Read(./**/service-account*.json)",
+      "Read(./**/.boto)",
+      "Read(./**/.dockercfg)",
+      "Read(./**/.git-credentials)",
+      "Read(./**/.htpasswd)",
+      "Read(./**/.my.cnf)",
+      "Read(./**/.netrc)",
+      "Read(./**/.npmrc)",
+      "Read(./**/.pgpass)",
+      "Read(./**/.pypirc)",
+      "Read(./**/.s3cfg)",
+      "Read(./**/application_default_credentials.json)",
+      "Read(./**/credentials.json)",
+      "Read(./**/kubeconfig)",
+      "Read(./**/.aws/**)",
+      "Read(./**/.azure/**)",
+      "Read(./**/.gnupg/**)",
+      "Read(./**/.kube/**)",
+      "Read(./**/.secrets/**)",
+      "Read(./**/.ssh/**)",
+      "Read(./**/secrets/**)",
+      "Read(./**/.docker/config.json)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push --force-with-lease *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean -fd *)",
+      "Bash(rm -rf *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect_files.py\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/format_file.py\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

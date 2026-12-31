@@ -1,0 +1,87 @@
+# ---- Environment & secrets ------------------------------------------------------------------
+# Keep in sync with .claude/hooks/protect_files.py (source of truth) and permissions.deny in
+# .claude/settings.json. scripts/validate.py in the framework checks all three layers.
+# Deliberate exception: project .npmrc is NOT ignored (often committed for registry/engine settings);
+# put npm tokens in your user-level ~/.npmrc. Claude is still blocked from writing/reading it.
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+# private keys, keystores, password databases, VPN profiles
+*.pem
+*.key
+*.der
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.kdbx
+*.ovpn
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+!*.pub
+service-account*.json
+credentials.json
+application_default_credentials.json
+# tool and cloud CLI credentials
+.pypirc
+.netrc
+.pgpass
+.my.cnf
+.htpasswd
+.git-credentials
+.dockercfg
+**/.docker/config.json
+.boto
+.s3cfg
+kubeconfig
+secrets/
+.secrets/
+.ssh/
+.aws/
+.azure/
+.kube/
+.gnupg/
+# Terraform state and variables
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# Claude Code personal settings (team settings in .claude/settings.json are committed)
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Source material: large binaries kept beside the repository, not in it
+/InstaViv_AI_Website_Redesign_Proposal.docx
+/ai-starts-here.zip
