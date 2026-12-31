@@ -98,7 +98,7 @@ def delete_enquiries(arguments: argparse.Namespace, settings: Settings) -> None:
     if arguments.id:
         found = _with_database(settings, lambda db: RemovalService(db).find_by_ids(arguments.id))
     else:
-        contact = getpass("Full phone number or email of the person (not shown): ")
+        contact = _ask("Full phone number or email of the person")
         found = _with_database(settings, lambda db: RemovalService(db).find(contact))
     if not found:
         print(
@@ -112,11 +112,18 @@ def delete_enquiries(arguments: argparse.Namespace, settings: Settings) -> None:
         print("Not included, but with the same email or phone number. Delete them with --id:")
         for enquiry in related:
             print(_description(enquiry))
-    if input(f"Delete all {len(found)} for good? Type yes: ").strip().lower() != "yes":
+    if _ask(f"Delete all {len(found)} for good? Type yes").strip().lower() != "yes":
         print("Nothing was deleted.")
         return
     ids = [enquiry.id for enquiry in found]
     print(f"Deleted: {_with_database(settings, lambda db: RemovalService(db).delete(ids))}")
+
+
+def _ask(question: str) -> str:
+    """The server keeps what a terminal in the container repeats. With `-T` there is none."""
+    if sys.stdin.isatty():
+        return getpass(f"{question} (not shown): ")
+    return input(f"{question}: ")
 
 
 def _description(enquiry: Enquiry) -> str:
