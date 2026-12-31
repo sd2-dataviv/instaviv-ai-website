@@ -20,13 +20,18 @@ export function Section({
   className,
   children,
 }: {
+  /** For links to this place. They take the focus along, so that the Tab key goes on from here. */
   id?: string;
   tone?: keyof typeof tones;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <section id={id} className={cx("py-16 sm:py-20 lg:py-24", tones[tone], className)}>
+    <section
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      className={cx("py-16 outline-none sm:py-20 lg:py-24", tones[tone], className)}
+    >
       <Container>{children}</Container>
     </section>
   );
