@@ -6,20 +6,23 @@ import { signOut, type TeamMember } from "@/lib/api/team";
 import { tellOtherTabs } from "./other-tabs";
 import { Problem } from "./problem";
 import { TeamBrand } from "./team-card";
-import { endSession, forgetOpenQuestion, statusKey } from "./team-client";
+import { endSession, forgetOpenQuestion, signOutKey, statusKey } from "./team-client";
 
 export function TeamHeader({ member }: { member: TeamMember }) {
   const client = useQueryClient();
   const leave = useMutation({
+    mutationKey: signOutKey,
     mutationFn: async () => {
-      // The API refuses what arrives after the sign-out, and nobody would be there to see it.
-      const unsaved = client.getMutationCache().findAll({ mutationKey: statusKey });
-      await Promise.allSettled(unsaved.map((change) => change.continue()));
+      // The API refuses what arrives after the sign-out. No other change begins from now on.
+      const changes = client.getMutationCache().findAll({ mutationKey: statusKey });
+      const results = await Promise.allSettled(changes.map((change) => change.continue()));
+      // Even when one has failed: the next person at this computer must not see the enquiries.
       await signOut();
+      return results.some(({ status }) => status === "rejected");
     },
-    onSuccess: async () => {
+    onSuccess: async (someUnsaved) => {
       await forgetOpenQuestion(client);
-      endSession(client, false);
+      endSession(client, someUnsaved ? "unsaved" : null);
       tellOtherTabs();
     },
   });

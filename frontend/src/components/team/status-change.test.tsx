@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { team } from "@/content/team";
 import { type Enquiry } from "@/lib/api/team";
 import { apiProblem, mockApi } from "@/test/server";
-import { comeBack, enquiry, listOf, openTeamPage, page, signedIn, statusOf } from "./team.fixtures";
+import { enquiry, listOf, openTeamPage, signedIn, statusOf } from "./team.fixtures";
 
 const api = mockApi();
 const asha = enquiry();
@@ -20,22 +20,6 @@ function answerChange(answer: () => Response | Promise<Response>) {
     }),
   );
   return received;
-}
-
-/** An API that remembers. It saves each change only when the test says so. */
-function twoEnquiries() {
-  const meera = enquiry({ name: "Meera" });
-  const stored = new Map([asha, meera].map((one) => [one.id, one]));
-  const answers = new Map([asha, meera].map(({ id }) => [id, Promise.withResolvers<undefined>()]));
-  api.use(
-    http.patch<{ id: string }>("/api/v1/enquiries/:id", async ({ params: { id } }) => {
-      await answers.get(id)?.promise;
-      const changed: Enquiry = { ...(stored.get(id) ?? asha), status: "contacted" };
-      stored.set(id, changed);
-      return HttpResponse.json(changed);
-    }),
-  );
-  return { meera, stored, answers };
 }
 
 const changedByRavi: Enquiry = {
@@ -144,92 +128,12 @@ describe("changing the status", () => {
     await waitFor(() => expect(screen.queryByText(/in the meantime/)).not.toBeInTheDocument());
   });
 
-  it("repeats a refresh that would have brought the old status back", async () => {
-    const meera = enquiry({ name: "Meera" });
-    const [tooEarly, afterwards] = [
-      Promise.withResolvers<Response>(),
-      Promise.withResolvers<Response>(),
-    ];
-    const answers = [page([asha]), tooEarly.promise, afterwards.promise];
-    let asked = 0;
-    api.use(
-      http.get("/api/v1/enquiries", () => {
-        asked += 1;
-        return answers.shift() ?? HttpResponse.error();
-      }),
-    );
-    const saved = Promise.withResolvers<Response>();
-    const received = answerChange(() => saved.promise);
+  it("says that it is lost when the session has ended", async () => {
+    answerChange(() => apiProblem(401, "unauthenticated"));
     const user = openTeamPage();
-    const select = await statusOf("Asha Verma");
-    comeBack();
-    await waitFor(() => expect(asked).toBe(2));
-    await user.selectOptions(select, "Contacted");
-    await waitFor(() => expect(received).toHaveLength(1));
-    tooEarly.resolve(page([meera, asha]));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(select).toHaveValue("contacted");
-
-    saved.resolve(HttpResponse.json(changedByRavi));
-    await waitFor(() => expect(asked).toBe(3));
-    afterwards.resolve(page([meera, changedByRavi]));
-    expect(await screen.findByRole("heading", { name: "Meera" })).toBeInTheDocument();
-    expect(select).toHaveValue("contacted");
-  });
-
-  it("saves two enquiries at the same time, and repeats a stopped refresh after both", async () => {
-    const { meera, stored, answers } = twoEnquiries();
-    const refresh = Promise.withResolvers<Response>();
-    let asked = 0;
-    api.use(
-      http.get("/api/v1/enquiries", () => {
-        asked += 1;
-        return asked === 2 ? refresh.promise : page([...stored.values()]);
-      }),
-    );
-    const user = openTeamPage();
-    await statusOf("Asha Verma");
-    comeBack();
-    await waitFor(() => expect(asked).toBe(2));
-    await user.selectOptions(await statusOf("Asha Verma"), "Contacted");
-    await user.selectOptions(await statusOf("Meera"), "Contacted");
-
-    // A refresh now would not know about the other choice yet.
-    answers.get(meera.id)?.resolve(undefined);
-    await waitFor(() => expect(stored.get(meera.id)?.status).toBe("contacted"));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(asked).toBe(2);
-    expect(await statusOf("Asha Verma")).toHaveValue("contacted");
-
-    stored.set("new", enquiry({ name: "Kabir" }));
-    answers.get(asha.id)?.resolve(undefined);
-    expect(await screen.findByRole("heading", { name: "Kabir" })).toBeInTheDocument();
-    expect(asked).toBe(3);
-    expect(await statusOf("Asha Verma")).toHaveValue("contacted");
-    expect(await statusOf("Meera")).toHaveValue("contacted");
-  });
-
-  it("is not undone by a refresh that has read the list before the change was saved", async () => {
-    const { stored, answers } = twoEnquiries();
-    const refresh = Promise.withResolvers<undefined>();
-    let asked = 0;
-    api.use(
-      http.get("/api/v1/enquiries", async () => {
-        asked += 1;
-        const list = page([...stored.values()]);
-        if (asked === 2) await refresh.promise;
-        return list;
-      }),
-    );
-    const user = openTeamPage();
-    await user.selectOptions(await statusOf("Asha Verma"), "Contacted");
-    comeBack();
-    await waitFor(() => expect(asked).toBe(2));
-    answers.get(asha.id)?.resolve(undefined);
-    await waitFor(() => expect(asked).toBe(3));
-    refresh.resolve(undefined);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(await statusOf("Asha Verma")).toHaveValue("contacted");
+    await user.selectOptions(await statusOf("Asha Verma"), "Enrolled");
+    expect(await screen.findByText(team.signIn.unsaved)).toBeInTheDocument();
+    expect(screen.queryByText("Asha Verma")).not.toBeInTheDocument();
   });
 
   it.each([

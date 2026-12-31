@@ -1,6 +1,7 @@
+import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { team } from "@/content/team";
 import { apiProblem, mockApi } from "@/test/server";
 import { browsers, tap } from "@/test/tap";
@@ -8,6 +9,10 @@ import { comeBack, enquiry, openTeamPage, page, signedIn, statusOf } from "./tea
 
 const api = mockApi();
 beforeEach(() => api.use(signedIn));
+afterEach(() => {
+  vi.useRealTimers();
+  focusManager.setFocused(undefined);
+});
 
 const person = (name: string) => screen.findByRole("heading", { name });
 const more = () => screen.findByRole("button", { name: team.list.more });
@@ -130,6 +135,26 @@ describe("older enquiries", () => {
     expect(await person("Meera")).toBeInTheDocument();
     expect(asked.older).toBe(2);
   });
+});
+
+it("are not asked for again and again while the page is hidden", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let asked = 0;
+  answerWith(() => {
+    asked += 1;
+    return HttpResponse.error();
+  });
+  const user = openTeamPage();
+  await user.click(await more());
+  await waitFor(() => expect(asked).toBe(1));
+  act(() => focusManager.setFocused(false));
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(asked).toBe(1);
+
+  // The second and last try.
+  act(() => focusManager.setFocused(true));
+  expect(await screen.findByText(team.list.failed)).toBeInTheDocument();
+  expect(asked).toBe(2);
 });
 
 describe.each(browsers)("older enquiries, asked for with a tap in %s", (browser) => {

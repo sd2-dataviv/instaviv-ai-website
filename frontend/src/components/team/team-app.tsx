@@ -9,7 +9,7 @@ import { listenToOtherTabs } from "./other-tabs";
 import { LoadProblem, problemText } from "./problem";
 import { SignInForm } from "./sign-in-form";
 import { TeamCard } from "./team-card";
-import { createTeamClient, loadSession, sessionKey } from "./team-client";
+import { askAgain, createTeamClient, loadSession, sessionKey } from "./team-client";
 
 /** Without an answer for so long, nobody knows whether the session still counts. */
 const patience = 15 * 60_000;
@@ -17,8 +17,7 @@ const patience = 15 * 60_000;
 export function TeamApp() {
   const [client] = useState(createTeamClient);
   useEffect(() => {
-    // Shows nothing until it is known who is signed in now.
-    return listenToOtherTabs(() => void client.resetQueries({ queryKey: sessionKey }));
+    return listenToOtherTabs(() => askAgain(client));
   }, [client]);
   return (
     <QueryClientProvider client={client}>
@@ -62,7 +61,8 @@ function SessionGate() {
       </TeamCard>
     );
   }
-  const { member, ended } = session.data;
-  if (!member) return <SignInForm ended={ended} />;
-  return <Enquiries member={member} filter={filter} onFilter={setFilter} />;
+  const { member, notice } = session.data;
+  if (!member) return <SignInForm notice={notice} />;
+  // Another member starts afresh, also when the answer comes before the page has been drawn again.
+  return <Enquiries key={member.email} member={member} filter={filter} onFilter={setFilter} />;
 }

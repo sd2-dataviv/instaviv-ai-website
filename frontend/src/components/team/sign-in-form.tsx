@@ -15,7 +15,7 @@ import { useOneAtATime } from "@/lib/use-one-at-a-time";
 import { tellOtherTabs } from "./other-tabs";
 import { Problem, problemText } from "./problem";
 import { TeamCard } from "./team-card";
-import { startSession } from "./team-client";
+import { type Notice, startSession } from "./team-client";
 
 const texts = team.signIn;
 
@@ -25,7 +25,7 @@ const credentialsSchema = z.object({
 });
 type Credentials = z.infer<typeof credentialsSchema>;
 
-export function SignInForm({ ended }: { ended: boolean }) {
+export function SignInForm({ notice }: { notice: Notice | null }) {
   const client = useQueryClient();
   const [problem, setProblem] = useState<string | null>(null);
   const { register, handleSubmit, formState } = useForm<Credentials>({
@@ -51,7 +51,7 @@ export function SignInForm({ ended }: { ended: boolean }) {
 
   return (
     <TeamCard title={texts.title}>
-      {ended && <p className="mt-3">{texts.ended}</p>}
+      {notice && <p className="mt-3">{texts[notice]}</p>}
       {/* The method is for a browser without scripts, which would put the password into the address. */}
       <form
         ref={form}

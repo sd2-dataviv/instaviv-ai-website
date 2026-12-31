@@ -34,7 +34,7 @@ export function FilterBar({
       const member = signedInAs(client);
       const download = await downloadEnquiries(shown);
       // Whoever has signed out while it was loading does not want it on this computer any more.
-      if (signedInAs(client) === member) saveFile(download);
+      if (member && signedInAs(client) === member) saveFile(download);
     },
   });
   return (
