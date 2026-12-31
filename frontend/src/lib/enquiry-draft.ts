@@ -48,6 +48,11 @@ export function sameDetails(one: EnquiryInput, other: EnquiryInput): boolean {
   return details.every((name) => one[name] === other[name]);
 }
 
+/** Whether the visitor has typed nothing else since then, in any language. */
+export function isDraft(values: EnquiryInput): boolean {
+  return draft !== null && sameDetails(draft.values, values);
+}
+
 /**
  * The key of an enquiry. It stays the same while the visitor sends the same details, so the API
  * stores them once. That includes a visitor who has changed the language before the answer came. The

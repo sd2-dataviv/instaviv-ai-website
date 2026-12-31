@@ -1,8 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { type SetupServer } from "msw/node";
+import { Activity } from "react";
 import { en } from "@/content/en";
+import { hi } from "@/content/hi";
 import { type Content } from "@/content/types";
 import { type CourseSlug, courseSlugs } from "@/lib/courses";
 import { forgetDraft, keyFor } from "@/lib/enquiry-draft";
@@ -50,6 +52,41 @@ export function renderEnrollment(search = "?course=ai-beginner"): UserEvent {
   render(<EnrollmentPage />);
   return userEvent.setup({ delay: null });
 }
+
+/** Next.js keeps the pages that a visitor has left. They stay in the document, but hidden. */
+function Site({ visited }: { visited: readonly string[] }) {
+  const mode = (path: string) => (visited.at(-1) === path ? "visible" : "hidden");
+  return (
+    <>
+      {visited.includes("/enroll") && (
+        <Activity mode={mode("/enroll")}>
+          <EnrollmentPage />
+        </Activity>
+      )}
+      {visited.includes("/hi/enroll") && (
+        <Activity mode={mode("/hi/enroll")}>
+          <EnrollmentPage content={hi} />
+        </Activity>
+      )}
+    </>
+  );
+}
+
+/** For visitors who go from page to page. `visit` leads to an address, as a link does. */
+export function openSite(first: string) {
+  startVisit(first);
+  let visited = [window.location.pathname];
+  const { rerender } = render(<Site visited={visited} />);
+  const visit = (address: string) => {
+    goTo(address);
+    visited = [...visited, window.location.pathname];
+    rerender(<Site visited={visited} />);
+  };
+  return { user: userEvent.setup({ delay: null }), visit };
+}
+
+/** For an answer that changes nothing one could wait for. */
+export const aMoment = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 
 export const field = (label: string) => screen.getByLabelText(label);
 export const submitButton = () => screen.getByRole("button", { name: texts.form.submit });

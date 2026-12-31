@@ -10,7 +10,7 @@ import {
   type EnquiryValues,
   isEnquiryCourse,
 } from "@/lib/enquiry";
-import { emptyForm, forgetDraft, noCourse } from "@/lib/enquiry-draft";
+import { emptyForm, forgetDraft, isDraft, noCourse } from "@/lib/enquiry-draft";
 import { fill } from "@/lib/text";
 import { useKeepFocus } from "@/lib/use-keep-focus";
 import { ChosenCourse } from "./chosen-course";
@@ -49,15 +49,20 @@ function EnrollmentSteps({
   useLayoutEffect(() => () => setSentFor(null), []);
 
   async function send(values: EnquiryValues, website: string) {
+    const typed = form.getValues();
     const outcome = await sendEnquiry(values, website);
+    // The visitor has left, changed the details elsewhere and come back. This is not about them.
+    if (!form.formState.isSubmitting) return;
     if (outcome.kind === "refused") {
       outcome.fields.forEach((field) => form.setError(field, { type: "api" }));
     } else if (outcome.kind === "failed") {
       // Goes when the form is sent again, or emptied because it was sent in the other language.
       form.setError("root", { type: outcome.failure });
     } else {
+      // What was typed in the other language since then has not been sent.
+      const isAllSent = isDraft(typed);
       form.reset(emptyForm(values.course));
-      forgetDraft();
+      if (isAllSent) forgetDraft();
       setSentFor(values.course);
     }
   }
@@ -70,9 +75,9 @@ function EnrollmentSteps({
   const choose = (next: EnquiryInput["course"]) =>
     form.setValue("course", next, { shouldValidate: next !== noCourse });
   const startAnother = () => {
+    const next = form.getValues();
     // A course that was chosen after sending is the one that the next enquiry is about.
-    const next = form.getValues("course");
-    form.reset(emptyForm(next === sentFor ? noCourse : next));
+    form.reset({ ...next, course: next.course === sentFor ? noCourse : next.course });
     setSentFor(null);
   };
   const names = Object.fromEntries(courseSlugs.map((slug) => [slug, courses[slug].name])) as Record<

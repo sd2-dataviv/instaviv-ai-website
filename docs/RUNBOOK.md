@@ -35,7 +35,7 @@ If a port is taken, set `WEB_PORT` or `API_PORT` in `.env` and the same number i
 
 **Get the project and write the settings.**
 ```bash
-git clone <address of the repository> /opt/instaviv-ai && cd /opt/instaviv-ai
+git clone https://github.com/sd2-dataviv/instaviv-ai-website.git /opt/instaviv-ai && cd /opt/instaviv-ai
 install -m 600 /dev/null .env
 openssl rand -hex 24                  # a password for the database
 nano .env
@@ -217,7 +217,7 @@ docker compose run --rm migrate       # only needed if the backup is from an old
 docker compose up --detach --wait
 ```
 Then, because the backup is older than the last changes:
-1. Repeat deletions made since then. `journalctl --since <date of the backup> --grep enquiry_deleted` lists the ids: `docker compose run --rm --no-deps api python -m app.cli delete-enquiries --id <id> <id>`
+1. Repeat deletions made since then. `journalctl --since <date of the backup> --grep enquiry_deleted` lists the ids: `docker compose run --rm --no-deps -T api python -m app.cli delete-enquiries --id <id> <id>`
 2. `docker compose run --rm --no-deps api python -m app.cli purge-enquiries`
 3. `list-members`: is everybody who was disabled still disabled?
 4. Passwords from the time of the backup work again. `journalctl --since <date of the backup> --grep 'password_(set|reset)'` lists the ids of members who have changed theirs since, `sql app 'SELECT id, email FROM team_members'` says who that is. Run `reset-password` for them.
@@ -227,7 +227,7 @@ Then, because the backup is older than the last changes:
 ## 7. When a visitor asks about their data
 Make sure that it is really their data: call back on the stored number or answer to the stored email.
 - **See it:** the team finds the enquiry by phone or email on the team page.
-- **Delete it:** `docker compose run --rm --no-deps api python -m app.cli delete-enquiries` asks for the phone number or email, shows what it found without contact details, and deletes after a "yes". It also points out enquiries with only the same email or only the same number: ask whether they are from the same person, then delete them with `--id`. Backups still contain it for up to 14 days.
+- **Delete it:** `docker compose run --rm --no-deps -T api python -m app.cli delete-enquiries` (`-T` keeps what you type out of the server's log) asks for the phone number or email, shows what it found without contact details, and deletes after a "yes". It also points out enquiries with only the same email or only the same number: ask whether they are from the same person, then delete them with `--id`. Backups still contain it for up to 14 days.
 - **Correct it:** open the database with `docker compose exec db psql --username=app --variable=HISTFILE=/dev/null app`, then for example `UPDATE enquiries SET phone = '+919000012345' WHERE id = '<id>';`. Phone numbers without spaces, email in lower case. The id is in the CSV file.
 - Copies that the team downloaded as CSV have to be corrected or deleted by hand.
 

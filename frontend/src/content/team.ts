@@ -12,6 +12,8 @@ export const team = {
   signIn: {
     title: "Sign in",
     ended: "You have been signed out. Please sign in again.",
+    unsaved:
+      "You have been signed out, but a change of a status was not saved. Please check it when you sign in again.",
     email: "Email address",
     password: "Password",
     submit: "Sign in",

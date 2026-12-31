@@ -34,15 +34,16 @@ interface Wish {
  */
 export function useOlderEnquiries(list: LoadingList, filter: EnquiryFilter) {
   const [wish, setWish] = useState<Wish | null>(null);
-  const { isFetching, hasNextPage, errorUpdateCount: failures, fetchNextPage } = list;
+  const { fetchStatus, hasNextPage, errorUpdateCount: failures, fetchNextPage } = list;
   const pages = list.data?.pages.length ?? 0;
   // After a failure the member sees a message and decides. Nothing should appear later by itself.
   const isOpen = wish?.filter === filter && wish.failures === failures && pages <= wish.pages;
   const loadingOlder = isOpen && hasNextPage;
 
   useEffect(() => {
-    if (loadingOlder && !isFetching) void fetchNextPage();
-  }, [loadingOlder, isFetching, fetchNextPage]);
+    // `paused` is a second try that waits until somebody looks at the page again.
+    if (loadingOlder && fetchStatus === "idle") void fetchNextPage();
+  }, [loadingOlder, fetchStatus, fetchNextPage]);
 
   return { loadingOlder, askForOlder: () => setWish({ filter, pages, failures }) };
 }

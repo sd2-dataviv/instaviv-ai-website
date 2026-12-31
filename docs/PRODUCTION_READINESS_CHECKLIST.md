@@ -7,7 +7,7 @@ Everything that can be built and tested on a development computer is done. What 
 
 | Before | Missing | Who |
 |---|---|---|
-| Trial run | DNS names for the team page and the trial, Docker on the server, a GitHub repository or another way to bring the code there | Owner |
+| Trial run | DNS names for the team page and the trial, Docker on the server | Owner |
 | Trial run | second place for the backups, uptime monitor, names of the team members | Owner |
 | Launch | answers in `docs/CONTENT_TO_CONFIRM.md`, or the decision to start with "Ask us" | Owner |
 | Launch | legal check of consent text, privacy page and retention period | Owner, lawyer |
@@ -16,7 +16,7 @@ Everything that can be built and tested on a development computer is done. What 
 **[x]** proven, with the evidence · **[ ]** open, with what is missing. Commands are listed at the end.
 
 ## Security
-- [x] No secrets in the repository or its history (gitleaks clean); `.env*` ignored, `.env.example` complete — gitleaks finds nothing in all files that Git would take; there is no history yet, and CI scans every push
+- [x] No secrets in the repository or its history (gitleaks clean); `.env*` ignored, `.env.example` complete — gitleaks finds nothing, neither before each commit nor in CI, which scans the whole history on every push
 - [x] Passwords hashed with Argon2id/bcrypt; session/JWT settings reviewed (lifetimes, cookie flags, rotation) — Argon2id, random session tokens stored as a hash, 12 hours, `__Host-` cookie (`core/security.py`, `test_sign_in.py`, `test_team_access.py`)
 - [x] Every non-public endpoint requires auth; object-level authorization tested (user A ≠ user B) — `test_openapi.py` fails when a new address is open to everybody. Enquiries belong to the whole team (ADR-0005), so there is no "user B"
 - [x] Input validated on all endpoints (Pydantic `extra="forbid"`); no raw SQL with interpolation — `schemas/`, `test_enquiry_schema.py`; all queries in `repositories/` use bound values
@@ -24,9 +24,9 @@ Everything that can be built and tested on a development computer is done. What 
 - [x] CORS allow-list set; CSRF protection for cookie auth; security headers (CSP, HSTS, nosniff, Referrer-Policy, frame-ancestors) — CORS stays off, `Origin` must be the team page, `SameSite=Strict`; headers in `next.config.ts`, `proxy.ts` and Nginx, asked for in `stack.sh check`
 - [ ] HTTPS only, HTTP→HTTPS redirect, valid certificates with auto-renewal — configuration ready and tested with test certificates. **Missing:** the real ones (runbook, sections 1 and 8)
 - [x] Debug off in production; OpenAPI `/docs` disabled or protected in production — `test_docs_are_off_in_production`; production is the default when `ENVIRONMENT` is missing
-- [x] Dependency audits clean (no unresolved high/critical); lockfiles committed — `pip-audit` and `npm audit`: 0 known problems. Lockfiles go into the first commit
+- [x] Dependency audits clean (no unresolved high/critical); lockfiles committed — `pip-audit` and `npm audit`: 0 known problems, here and in CI
 - [x] Containers run as non-root; base images pinned; no secrets in images — users `app` and `nextjs`, files belong to root, no capabilities, memory limits. Base images are pinned to a version, not to a digest
-- [x] `docs/SECURITY.md` threat model current; `security-reviewer` run on auth/permissions code — twice on 2026-12-31
+- [x] `docs/SECURITY.md` threat model current; `security-reviewer` run on auth/permissions code — five times on 2026-12-31, the last two only on the fixes of the round before
 
 ## Reliability
 - [x] `/health` and `/ready` endpoints; Docker and orchestrator health checks configured — `/ready` also fails when a migration was forgotten, and then the update stops with an error (tried)
@@ -57,8 +57,8 @@ Everything that can be built and tested on a development computer is done. What 
 - [x] Separate databases/credentials per environment; least-privilege DB user for the app — trial and real site have their own database; role `app` owns one database and nothing else, asked for in `stack.sh check`
 
 ## CI/CD & process
-- [ ] CI runs lint, type checks, unit + integration tests, audits, secret scan, image build on every PR — `.github/workflows/ci.yml` does all of it, and each step passes here. **Missing:** the GitHub repository, so it never ran there
-- [ ] Branch protection on `main`: PR review + green CI required — **missing:** a setting in GitHub
+- [x] CI runs lint, type checks, unit + integration tests, audits, secret scan, image build on every PR — `.github/workflows/ci.yml`, also browser tests, backup and restore with the production images. All six jobs passed on GitHub on 2026-12-31
+- [ ] Branch protection on `main`: PR review + green CI required — **missing:** a setting in GitHub (Settings, Branches), which only the owner of the repository can make
 - [x] Reproducible builds; images tagged by git SHA; deploy process documented and rehearsed — images are named by `RELEASE`, a date the operator chooses (ADR-0006); the installation from the runbook was rehearsed on an empty Ubuntu 24.04
 - [x] Rollback procedure documented and tested — runbook, section 5: back to the previous images in a few seconds, tried with the production images. The old page stays in place as a second way back
 - [ ] Staging environment mirrors production configuration — **missing:** the trial run on the server, with the same files and its own database (runbook, section 2)
@@ -72,13 +72,16 @@ Everything that can be built and tested on a development computer is done. What 
 ## Commands run on 2026-12-31
 | Command | Result |
 |---|---|
-| `uv run pytest --cov=app` | 216 passed, 99 % coverage |
+| `uv run pytest --cov=app` | 224 passed, 99 % coverage |
 | `uv run ruff check .`, `ruff format --check .`, `mypy app tests`, `uv lock --check` | no findings |
-| `npm test -- --run`, `npm run lint`, `npm run typecheck`, `npx prettier --check .` | 233 passed, no findings |
-| `bash deploy/test/stack.sh up`, `npx playwright test` | 142 passed, 8 skipped (they apply to the other screen size) |
-| `bash deploy/test/stack.sh check` | 74 checks passed |
+| `npm test -- --run`, `npm run lint`, `npm run typecheck`, `npx prettier --check .` | 341 passed, no findings |
+| `bash deploy/test/stack.sh up`, `npx playwright test` | 249 passed, 11 skipped (they apply to another screen size or browser). In Chrome as phone and desktop, in Safari's engine as iPhone. After the fixes of the last round, the tests of the team page and the enrolment again: all passed |
+| `bash deploy/test/stack.sh check` | 75 checks passed |
 | `bash deploy/test/stack.sh backup`, `bash deploy/test/nightly.test.sh` | passed, all rows restored |
 | `pip-audit`, `npm audit --audit-level=high` | 0 known problems |
+| `pre-commit run --all-files` on a fresh copy, with gitleaks | passed, no file changed |
+| ShellCheck on `deploy/`, actionlint on `.github/workflows` | no findings |
+| `docker compose up --build` as in `README.md`, then one enquiry and one new team member | works |
 
 ## Sign-off
 | Area | Owner | Date | Notes |

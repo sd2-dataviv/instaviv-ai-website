@@ -17,7 +17,7 @@ A welcoming AI education website for children, young adults and non-technical ad
 - [x] Database and first migration
 - [x] Team sign-in (visitors have no accounts)
 - [x] Docker compose for local development
-- [ ] CI green (needs a GitHub repository, which only the owner can create; its checks pass on the development computer)
+- [x] CI green: all six jobs passed on GitHub on 2026-12-31
 
 ### M1 — MVP: find the right course and enquire
 Plan for all items: `docs/plans/2026-12-30-website-redesign.md`
@@ -74,3 +74,4 @@ Plan for all items: `docs/plans/2026-12-30-website-redesign.md`
 | 2026-12-30 | Owner ruled out Google Apps Script. Plan revised: enquiries stay in our database, private team page added. Second architecture review included |
 | 2026-12-30 | Plan approved by the owner. Build started with the design system and the home page |
 | 2026-12-31 | All of M1 built. Architecture, security, database and code reviewed, findings fixed. Tried as a whole: the production images behind Nginx, backup and restore, and the installation from the runbook on an empty Ubuntu 24.04. What is left for M2 needs the owner |
+| 2026-12-31 | Reviewed until the last fixes brought nothing serious any more, now also tested in the engine of Safari and iPhones. All tasks of the plan are done. The code is on GitHub, where all checks pass. Nothing is live yet |

@@ -73,10 +73,12 @@ export function EnquiryForm({
         <option value="not-sure">{content.notSure.label}</option>
       </SelectField>
       <p className="rounded-control bg-ivory px-4 py-3 text-sm">{texts.parentNote}</p>
+      {/* A correction while the enquiry is on its way would be lost. */}
       <TextField
         label={texts.labels.name}
         error={error("name")}
         autoComplete="name"
+        readOnly={isSubmitting}
         {...register("name")}
       />
       <TextField
@@ -85,6 +87,7 @@ export function EnquiryForm({
         error={error("phone")}
         type="tel"
         autoComplete="tel"
+        readOnly={isSubmitting}
         {...register("phone")}
       />
       <TextField
@@ -92,6 +95,7 @@ export function EnquiryForm({
         error={error("email")}
         type="email"
         autoComplete="email"
+        readOnly={isSubmitting}
         {...register("email")}
       />
       <fieldset aria-describedby={errors.language && `${id}-language`}>

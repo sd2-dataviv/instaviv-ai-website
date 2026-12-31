@@ -1,19 +1,15 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { Activity } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hi } from "@/content/hi";
 import { track } from "@/lib/analytics";
-import { goTo } from "@/test/navigation";
 import { mockApi } from "@/test/server";
 import {
   answerWith,
   enter,
-  EnrollmentPage,
   field,
   fillIn,
-  startVisit,
+  openSite,
   stored,
   submitButton,
   texts,
@@ -27,40 +23,6 @@ const { labels } = texts.form;
 const hindi = hi.enroll.form;
 const events = (wanted: string) =>
   vi.mocked(track).mock.calls.filter(([name]) => name === wanted).length;
-
-/** Next.js keeps the pages that a visitor has left. They stay in the document, but hidden. */
-function Site({ visited }: { visited: readonly string[] }) {
-  const mode = (path: string) => (visited.at(-1) === path ? "visible" : "hidden");
-  return (
-    <>
-      {visited.includes("/enroll") && (
-        <Activity mode={mode("/enroll")}>
-          <EnrollmentPage />
-        </Activity>
-      )}
-      {visited.includes("/hi/enroll") && (
-        <Activity mode={mode("/hi/enroll")}>
-          <EnrollmentPage content={hi} />
-        </Activity>
-      )}
-    </>
-  );
-}
-
-function openSite(first: string) {
-  startVisit(first);
-  let visited = [window.location.pathname];
-  const { rerender } = render(<Site visited={visited} />);
-  const visit = (address: string) => {
-    goTo(address);
-    visited = [...visited, window.location.pathname];
-    rerender(<Site visited={visited} />);
-  };
-  return { user: userEvent.setup({ delay: null }), visit };
-}
-
-/** For an answer that changes nothing one could wait for. */
-const aMoment = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 
 describe("leaving the form", () => {
   beforeEach(() => vi.mocked(track).mockClear());
@@ -80,37 +42,6 @@ describe("leaving the form", () => {
     expect(events("select_course")).toBe(2);
   });
 
-  it("confirms an enquiry whose answer arrived in the meantime", async () => {
-    const answer = Promise.withResolvers<Response>();
-    const received = answerWith(api, () => answer.promise);
-    const { user, visit } = openSite("/enroll?course=ai-beginner");
-    await fillIn(user);
-    await user.click(submitButton());
-    await waitFor(() => expect(received).toHaveLength(1));
-    visit("/privacy");
-    answer.resolve(stored());
-    await waitFor(() => expect(events("generate_lead")).toBe(1));
-    visit("/enroll?course=ai-beginner");
-
-    expect(await screen.findByText(texts.success.title)).toBeVisible();
-  });
-
-  it("says so when an enquiry has failed in the meantime", async () => {
-    const answer = Promise.withResolvers<Response>();
-    const received = answerWith(api, () => answer.promise);
-    const { user, visit } = openSite("/enroll?course=ai-beginner");
-    await fillIn(user);
-    await user.click(submitButton());
-    await waitFor(() => expect(received).toHaveLength(1));
-    visit("/privacy");
-    answer.resolve(HttpResponse.error());
-    await aMoment();
-    visit("/enroll?course=ai-beginner");
-
-    expect(await screen.findByText(texts.failure.connection)).toBeVisible();
-    expect(field(labels.name)).toHaveValue("Asha Verma");
-  });
-
   it.each(["/enroll", "/enroll?course=ai-for-kids"])(
     "leads to a clean form after an enquiry, at %s",
     async (address) => {
@@ -118,6 +49,8 @@ describe("leaving the form", () => {
       const { user, visit } = openSite(address);
       await user.selectOptions(field(labels.course), "ai-for-kids");
       await fillIn(user);
+      // Phones add a space after a word. It is not sent.
+      await enter(user, labels.name, " ");
       await user.click(submitButton());
       expect(await screen.findByText(texts.success.title)).toBeVisible();
       visit("/");
@@ -135,6 +68,19 @@ describe("leaving the form", () => {
       expect(field(labels.name)).not.toHaveFocus();
     },
   );
+
+  it("also after another course was chosen beside the confirmation", async () => {
+    answerWith(api, stored);
+    const { user, visit } = openSite("/enroll?course=ai-beginner");
+    await fillIn(user);
+    await user.click(submitButton());
+    await screen.findByText(texts.success.title);
+    await user.click(screen.getByRole("button", { name: texts.change }));
+    visit("/");
+    visit("/enroll?course=ai-beginner");
+    expect(field(labels.name)).toHaveValue("");
+    expect(field(labels.phone)).toHaveValue("");
+  });
 
   it("takes the typed details along to another course", async () => {
     const { user, visit } = openSite("/enroll?course=ai-beginner");
@@ -202,44 +148,5 @@ describe("leaving the form", () => {
     visit("/enroll?course=ai-beginner");
     expect(field(labels.name)).toHaveValue("");
     expect(screen.queryByText(texts.failure.connection)).not.toBeInTheDocument();
-  });
-
-  it("does not say that it failed when it has arrived from the other language since", async () => {
-    const answer = Promise.withResolvers<Response>();
-    const received = answerWith(api, () => answer.promise, stored);
-    const { user, visit } = openSite("/enroll?course=ai-beginner");
-    await fillIn(user);
-    await user.click(submitButton());
-    await waitFor(() => expect(received).toHaveLength(1));
-    visit("/hi/enroll?course=ai-beginner");
-    answer.resolve(HttpResponse.error());
-    await aMoment();
-    await user.click(field(hindi.labels.consent));
-    await user.click(screen.getByRole("button", { name: hindi.submit }));
-    await screen.findByText(hi.enroll.success.title);
-    visit("/enroll?course=ai-beginner");
-
-    expect(field(labels.name)).toHaveValue("");
-    expect(screen.queryByText(texts.failure.connection)).not.toBeInTheDocument();
-  });
-
-  it("counts and stores an enquiry once when its answer comes after a change of language", async () => {
-    const answer = Promise.withResolvers<Response>();
-    const received = answerWith(api, () => answer.promise, stored);
-    const { user, visit } = openSite("/enroll?course=ai-beginner");
-    await fillIn(user);
-    await user.click(submitButton());
-    await waitFor(() => expect(received).toHaveLength(1));
-    visit("/hi/enroll?course=ai-beginner");
-    answer.resolve(stored());
-    await waitFor(() => expect(events("generate_lead")).toBe(1));
-    // The Hindi page does not know about it, so the visitor sends the same details again.
-    await user.click(field(hindi.labels.consent));
-    await user.click(screen.getByRole("button", { name: hindi.submit }));
-    await screen.findByText(hi.enroll.success.title);
-
-    expect(received).toHaveLength(2);
-    expect(received[1]?.key).toBe(received[0]?.key);
-    expect(events("generate_lead")).toBe(1);
   });
 });

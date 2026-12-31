@@ -3,8 +3,10 @@
 import asyncio
 import json
 import logging
+import sys
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
@@ -40,8 +42,12 @@ def run(
                 raise EOFError  # as without a terminal
             return answers.pop(0)
 
+        def answer_visibly(question: str) -> str:
+            assert not sys.stdin.isatty(), "a terminal in the container repeats what is typed"
+            return answer(question)
+
         monkeypatch.setattr(cli, "getpass", answer)
-        monkeypatch.setattr("builtins.input", answer)
+        monkeypatch.setattr("builtins.input", answer_visibly)
         capsys.readouterr()
         # In a thread, because a command starts its own event loop.
         code = await asyncio.to_thread(cli.main, arguments)
@@ -137,6 +143,19 @@ async def test_impossible_requests_are_explained(
     assert message in shown
 
 
+@pytest.mark.parametrize("option", [(), ("--id",)])
+def test_arguments_that_do_not_fit_are_not_repeated(
+    capsys: pytest.CaptureFixture[str], option: tuple[str, ...]
+) -> None:
+    """They can be somebody's phone number, and the server keeps the output."""
+    with pytest.raises(SystemExit) as end:
+        cli.main(["delete-enquiries", *option, "+919000012345"])
+    assert end.value.code == 2
+    shown = "".join(capsys.readouterr())
+    assert "9000012345" not in shown
+    assert "Nothing was done" in shown
+
+
 async def test_delete_shows_all_matches_without_contact_details_first(
     run: Run, db: AsyncSession
 ) -> None:
@@ -159,6 +178,30 @@ async def test_delete_shows_all_matches_without_contact_details_first(
     assert "Deleted: 2" in shown
     assert {event["enquiry_id"] for event in log} == {str(first.id), str(second.id)}
     assert (await db.scalars(select(Enquiry.id))).all() == [kept.id]
+
+
+async def test_delete_hides_all_input_in_a_terminal(
+    run: Run, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server keeps what a terminal shows, also a number that was pasted twice."""
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    await save(db, build_enquiry())
+    _, shown, _ = await run("delete-enquiries", typed=("9000012345", "9000012345"))
+    assert "Nothing was deleted." in shown
+    _, shown, _ = await run("delete-enquiries", typed=("9000012345", "yes"))
+    assert "Deleted: 1" in shown
+
+
+async def test_delete_does_not_need_a_terminal(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As with `docker compose run -T`. `getpass` would print a warning about it."""
+    asked: list[str] = []
+
+    async def ask() -> str:
+        monkeypatch.setattr(cli, "getpass", asked.append)
+        return cli._ask("Number")
+
+    monkeypatch.setattr("builtins.input", lambda question: f"typed after {question}")
+    assert (await ask(), asked) == ("typed after Number: ", [])
 
 
 async def test_delete_needs_a_clear_yes(run: Run, db: AsyncSession) -> None:

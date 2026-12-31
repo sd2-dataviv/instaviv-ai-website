@@ -25,6 +25,8 @@ interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   headers?: Record<string, string>;
+  /** The request arrives even when the page is closed right after it. */
+  keepalive?: boolean;
 }
 
 type ApiPath = `/api/v1/${string}`;
@@ -35,7 +37,7 @@ type ApiPath = `/api/v1/${string}`;
  */
 async function send<T>(
   path: ApiPath,
-  { method = "GET", body, headers }: RequestOptions,
+  { method = "GET", body, headers, keepalive }: RequestOptions,
   read: (response: Response) => Promise<T>,
   limit = patience,
 ): Promise<T> {
@@ -53,6 +55,7 @@ async function send<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: "same-origin",
       cache: "no-store",
+      keepalive,
       signal: AbortSignal.timeout(limit),
     });
     if (response.ok) answer = await read(response);

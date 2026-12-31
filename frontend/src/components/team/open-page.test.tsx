@@ -8,7 +8,16 @@ import { type TeamMember } from "@/lib/api/team";
 import { apiProblem, mockApi } from "@/test/server";
 import { ChoosePassword } from "./choose-password";
 import { channelName } from "./other-tabs";
-import { enquiry, listOf, member, openTeamPage, signIn, signInAndOut } from "./team.fixtures";
+import {
+  comeBack,
+  enquiry,
+  listOf,
+  member,
+  openTeamPage,
+  page,
+  signIn,
+  signInAndOut,
+} from "./team.fixtures";
 import { TeamApp } from "./team-app";
 
 const api = mockApi();
@@ -51,6 +60,22 @@ describe("tabs of the same browser", () => {
     expect(await screen.findByText(colleague.full_name)).toBeInTheDocument();
   });
 
+  it("forget what the member before has loaded", async () => {
+    let lists = 0;
+    whoIsSignedIn((question) => HttpResponse.json(question === 1 ? member : colleague));
+    api.use(
+      http.get("/api/v1/enquiries", () => {
+        lists += 1;
+        return lists === 1 ? page([enquiry()]) : new Promise<Response>(() => {});
+      }),
+    );
+    openTeamPage();
+    await screen.findByRole("heading", { name: "Asha Verma" });
+    otherTab.postMessage(null);
+    expect(await screen.findByText(colleague.full_name)).toBeInTheDocument();
+    expect(screen.queryByText("Asha Verma")).not.toBeInTheDocument();
+  });
+
   it("hear about signing in and signing out", async () => {
     const asked = whoIsSignedIn(() => apiProblem(401, "unauthenticated"));
     api.use(listOf(enquiry()), ...signInAndOut);
@@ -91,6 +116,9 @@ describe("a page that stays open", () => {
     await wait(60);
     expect(await screen.findByText(team.signIn.ended)).toBeInTheDocument();
     expect(screen.queryByText("Asha Verma")).not.toBeInTheDocument();
+    comeBack();
+    await wait(1);
+    expect(screen.getByText(team.signIn.ended)).toBeInTheDocument();
   });
 
   it("stays as it is while the connection is interrupted", async () => {
@@ -137,6 +165,50 @@ describe("a page that stays open", () => {
     reachable = true;
     await wait(60);
     expect(await screen.findByRole("heading", { name: "Asha Verma" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [11, "still shows the enquiries"],
+    [13, "hides them at once, because no session lasts that long"],
+  ])("after %i hours in the background %s", async (hours) => {
+    whoIsSignedIn((question) =>
+      question === 1 ? HttpResponse.json(member) : new Promise<Response>(() => {}),
+    );
+    api.use(listOf(enquiry()));
+    openTeamPage();
+    await screen.findByRole("heading", { name: "Asha Verma" });
+    vi.setSystemTime(Date.now() + hours * 3_600_000);
+    comeBack();
+    await wait(1);
+    const isOver = hours > 12;
+    expect(screen.queryAllByText("Asha Verma")).toHaveLength(isOver ? 0 : 1);
+    expect(screen.queryAllByText(team.signIn.ended)).toHaveLength(isOver ? 1 : 0);
+  });
+
+  it("a late refusal from the night does not throw out whoever has just signed in", async () => {
+    const lists: PromiseWithResolvers<Response>[] = [];
+    whoIsSignedIn((question) =>
+      question === 1 ? HttpResponse.json(member) : new Promise<Response>(() => {}),
+    );
+    api.use(
+      http.get("/api/v1/enquiries", () => {
+        lists.push(Promise.withResolvers<Response>());
+        return lists.length === 2 ? lists[1]?.promise : page([enquiry()]);
+      }),
+      http.post("/api/v1/sessions", () => HttpResponse.json(colleague)),
+    );
+    const user = openTeamPage();
+    await screen.findByRole("heading", { name: "Asha Verma" });
+    vi.setSystemTime(Date.now() + 13 * 3_600_000);
+    comeBack();
+    await screen.findByText(team.signIn.ended);
+    await waitFor(() => expect(lists).toHaveLength(2));
+    await signIn(user);
+    expect(await screen.findByText(colleague.full_name)).toBeInTheDocument();
+
+    lists[1]?.resolve(apiProblem(401, "unauthenticated"));
+    await wait(1);
+    expect(screen.getByText(colleague.full_name)).toBeInTheDocument();
   });
 
   it("asks again who is signed in when the member goes back to it", async () => {

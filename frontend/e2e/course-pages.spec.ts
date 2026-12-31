@@ -59,6 +59,9 @@ test("the example activity can be reached and played", async ({ page }) => {
   await expect(page.getByRole("heading", { name: text.title })).toBeInViewport();
   const moon = page.getByRole("button", { name: text.shapes.moon });
   await expectReady(moon);
+  // The Tab key goes on from there, and not from the button at the top of the page.
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#activity :focus")).toHaveCount(1);
   await moon.click();
   await expect(page.getByText(text.right)).toBeVisible();
   // The button that had the focus is gone. The next one gets it, so that nobody who uses the keyboard

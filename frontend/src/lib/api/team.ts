@@ -31,7 +31,7 @@ export function signIn(credentials: Schemas["SignIn"]): Promise<TeamMember> {
 }
 
 export function signOut(): Promise<void> {
-  return request("/api/v1/sessions/current", { method: "DELETE" });
+  return request("/api/v1/sessions/current", { method: "DELETE", keepalive: true });
 }
 
 /** The token comes from the one-time link. */

@@ -9,6 +9,7 @@ import logging
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from getpass import getpass
+from typing import NoReturn
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -97,7 +98,7 @@ def delete_enquiries(arguments: argparse.Namespace, settings: Settings) -> None:
     if arguments.id:
         found = _with_database(settings, lambda db: RemovalService(db).find_by_ids(arguments.id))
     else:
-        contact = getpass("Full phone number or email of the person (not shown): ")
+        contact = _ask("Full phone number or email of the person")
         found = _with_database(settings, lambda db: RemovalService(db).find(contact))
     if not found:
         print(
@@ -111,11 +112,18 @@ def delete_enquiries(arguments: argparse.Namespace, settings: Settings) -> None:
         print("Not included, but with the same email or phone number. Delete them with --id:")
         for enquiry in related:
             print(_description(enquiry))
-    if input(f"Delete all {len(found)} for good? Type yes: ").strip().lower() != "yes":
+    if _ask(f"Delete all {len(found)} for good? Type yes").strip().lower() != "yes":
         print("Nothing was deleted.")
         return
     ids = [enquiry.id for enquiry in found]
     print(f"Deleted: {_with_database(settings, lambda db: RemovalService(db).delete(ids))}")
+
+
+def _ask(question: str) -> str:
+    """The server keeps what a terminal in the container repeats. With `-T` there is none."""
+    if sys.stdin.isatty():
+        return getpass(f"{question} (not shown): ")
+    return input(f"{question}: ")
 
 
 def _description(enquiry: Enquiry) -> str:
@@ -130,8 +138,15 @@ def purge_enquiries(_: argparse.Namespace, settings: Settings) -> None:
     print(f"Deleted {count} enquiries older than {days} days.")
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        """The message can repeat a phone number, and the server keeps what is shown here."""
+        self.print_usage(sys.stderr)
+        self.exit(2, "These arguments do not fit. Nothing was done. Add --help to see what does.\n")
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m app.cli", description="InstaViv AI commands")
+    parser = _Parser(prog="python -m app.cli", description="InstaViv AI commands")
     commands = parser.add_subparsers(required=True, metavar="COMMAND")
 
     def command(name: str, run: Command, summary: str) -> argparse.ArgumentParser:
