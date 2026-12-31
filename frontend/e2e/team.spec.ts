@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { newVisitor, sendEnquiry } from "./support/enquiry";
-import { member, passwordLink, teamUrl } from "./support/stack";
+import { member, passwordLink, publicUrl, teamUrl } from "./support/stack";
 import { choosePassword, signIn } from "./support/team";
 import {
   expect,
@@ -135,24 +135,23 @@ test("after signing out nothing is left to see, also in another window", async (
   await expect(page.getByText(visitor.name)).toBeHidden();
 });
 
-test("closing the window signs out, also while a change is still being saved", async ({ page }) => {
+test("leaving the page signs out, also while a change is still being saved", async ({ page }) => {
   const visitor = newVisitor();
   await sendEnquiry(page, visitor);
   await signIn(page);
-  const isChange = (method: string) => method === "PATCH";
   // The answer to the change never comes, as with a bad connection.
   await page.route("**/api/v1/enquiries/*", (route) =>
-    isChange(route.request().method()) ? undefined : route.fallback(),
+    route.request().method() === "PATCH" ? undefined : route.fallback(),
   );
   await page.getByRole("combobox", { name: `Status of ${visitor.name}` }).selectOption("Contacted");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Signing out" })).toBeVisible();
 
-  const next = await page.context().newPage();
-  await page.close({ runBeforeUnload: true });
+  // Closing the window is the same for the page, but Playwright does not tell it so in Safari.
+  await page.goto(publicUrl);
   await expect(async () => {
-    await next.goto(`${teamUrl}/team`);
-    await expect(next.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 2000 });
+    await page.goto(`${teamUrl}/team`);
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 15_000 });
 });
 
