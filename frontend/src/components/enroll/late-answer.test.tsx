@@ -127,3 +127,17 @@ describe("an answer that is not about what the form shows by then", () => {
     },
   );
 });
+
+describe("while the enquiry is being sent", () => {
+  it("nobody can type a correction that would be lost", async () => {
+    const { user, answerArrives } = await sendAndWait();
+    for (const label of [labels.name, labels.phone, labels.email]) {
+      const before = screen.getByLabelText<HTMLInputElement>(label).value;
+      await user.type(field(label), "1");
+      expect(field(label)).toHaveValue(before);
+    }
+    await answerArrives(HttpResponse.error());
+    await user.type(field(labels.name), "1");
+    expect(field(labels.name)).toHaveValue("Asha Verma1");
+  });
+});
