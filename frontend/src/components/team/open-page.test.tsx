@@ -185,6 +185,32 @@ describe("a page that stays open", () => {
     expect(screen.queryAllByText(team.signIn.ended)).toHaveLength(isOver ? 1 : 0);
   });
 
+  it("a late refusal from the night does not throw out whoever has just signed in", async () => {
+    const lists: PromiseWithResolvers<Response>[] = [];
+    whoIsSignedIn((question) =>
+      question === 1 ? HttpResponse.json(member) : new Promise<Response>(() => {}),
+    );
+    api.use(
+      http.get("/api/v1/enquiries", () => {
+        lists.push(Promise.withResolvers<Response>());
+        return lists.length === 2 ? lists[1]?.promise : page([enquiry()]);
+      }),
+      http.post("/api/v1/sessions", () => HttpResponse.json(colleague)),
+    );
+    const user = openTeamPage();
+    await screen.findByRole("heading", { name: "Asha Verma" });
+    vi.setSystemTime(Date.now() + 13 * 3_600_000);
+    comeBack();
+    await screen.findByText(team.signIn.ended);
+    await waitFor(() => expect(lists).toHaveLength(2));
+    await signIn(user);
+    expect(await screen.findByText(colleague.full_name)).toBeInTheDocument();
+
+    lists[1]?.resolve(apiProblem(401, "unauthenticated"));
+    await wait(1);
+    expect(screen.getByText(colleague.full_name)).toBeInTheDocument();
+  });
+
   it("asks again who is signed in when the member goes back to it", async () => {
     whoIsSignedIn((question) => HttpResponse.json(question === 1 ? member : colleague));
     api.use(listOf(enquiry()));

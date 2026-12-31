@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { team } from "@/content/team";
 import { type Enquiry, type TeamMember } from "@/lib/api/team";
 import { saveFile } from "@/lib/save-file";
@@ -62,6 +62,7 @@ afterEach(() => otherTab.close());
 const signOut = async () => screen.findByRole("button", { name: team.signOut.label });
 /** Time for something that must not happen. */
 const aMoment = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+const closeWindow = () => window.dispatchEvent(new Event("pagehide"));
 
 describe("on a computer that several members use", () => {
   it("signing out waits for the changes that are on their way", async () => {
@@ -122,6 +123,23 @@ describe("on a computer that several members use", () => {
     expect(screen.queryByText(team.signIn.unsaved)).not.toBeInTheDocument();
   });
 
+  it("whoever closes the window while signing out waits is signed out all the same", async () => {
+    const user = openTeamPage();
+    await user.selectOptions(await statusOf("Asha Verma"), "Contacted");
+    closeWindow();
+    await aMoment();
+    expect(events).toEqual(["Ravi Kumar changes Asha Verma: contacted"]);
+
+    await user.click(await signOut());
+    await screen.findByRole("button", { name: team.signOut.leaving });
+    const sent = vi.spyOn(globalThis, "fetch");
+    onTestFinished(() => sent.mockRestore());
+    closeWindow();
+    await waitFor(() => expect(events.at(-1)).toBe("Ravi Kumar signs out"));
+    // Otherwise the browser would give the request up together with the page.
+    expect(sent.mock.lastCall?.[1]).toHaveProperty("keepalive", true);
+  });
+
   it("signing out does not repeat what the member has seen before", async () => {
     const user = openTeamPage();
     await user.selectOptions(await statusOf("Asha Verma"), "Contacted");
@@ -145,11 +163,20 @@ describe("on a computer that several members use", () => {
   });
 
   it("the list can be used again when signing out has failed", async () => {
-    api.use(http.delete("/api/v1/sessions/current", () => HttpResponse.error()));
+    let tries = 0;
+    api.use(
+      http.delete("/api/v1/sessions/current", () => {
+        tries += 1;
+        return HttpResponse.error();
+      }),
+    );
     const user = openTeamPage();
     await user.click(await signOut());
     await screen.findByText(team.signOut.failed);
     await waitFor(() => expect(screen.getByRole("main")).not.toHaveAttribute("inert"));
+    closeWindow();
+    await aMoment();
+    expect(tries).toBe(1);
   });
 
   it("a change that fails leaves the list of the next member alone", async () => {
@@ -167,18 +194,49 @@ describe("on a computer that several members use", () => {
     expect(await statusOf("Asha Verma")).toHaveValue("enrolled");
   });
 
-  it("a CSV file does not go to the next member", async () => {
-    const file = Promise.withResolvers<Response>();
-    api.use(http.get("/api/v1/enquiries/export", () => file.promise));
+  it("a refused change does not throw out the next member", async () => {
     const user = openTeamPage();
-    await user.click(await screen.findByRole("button", { name: team.filter.download }));
-    await user.click(await signOut());
-    await signIn(user);
+    await user.selectOptions(await statusOf("Asha Verma"), "Contacted");
+    await waitFor(() => expect(events).toHaveLength(1));
+    who = priya;
+    otherTab.postMessage(null);
     expect(await screen.findByText(priya.full_name)).toBeInTheDocument();
 
-    file.resolve(new HttpResponse("name"));
+    firstAnswer.resolve(apiProblem(401, "unauthenticated"));
     await aMoment();
-    expect(saveFile).not.toHaveBeenCalled();
+    expect(screen.getByText(priya.full_name)).toBeInTheDocument();
+  });
+
+  describe("a CSV file that is still loading", () => {
+    async function download() {
+      const file = Promise.withResolvers<Response>();
+      api.use(http.get("/api/v1/enquiries/export", () => file.promise));
+      const user = openTeamPage();
+      await user.click(await screen.findByRole("button", { name: team.filter.download }));
+      return { user, file };
+    }
+
+    it("does not go to the next member", async () => {
+      const { user, file } = await download();
+      await user.click(await signOut());
+      await signIn(user);
+      expect(await screen.findByText(priya.full_name)).toBeInTheDocument();
+
+      file.resolve(new HttpResponse("name"));
+      await aMoment();
+      expect(saveFile).not.toHaveBeenCalled();
+    });
+
+    it("is not saved any more while signing out waits for a change", async () => {
+      const { user, file } = await download();
+      await user.selectOptions(await statusOf("Asha Verma"), "Contacted");
+      await user.click(await signOut());
+      await screen.findByRole("button", { name: team.signOut.leaving });
+
+      file.resolve(new HttpResponse("name"));
+      await aMoment();
+      expect(saveFile).not.toHaveBeenCalled();
+    });
   });
 });
 

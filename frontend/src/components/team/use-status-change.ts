@@ -82,6 +82,8 @@ export function useStatusChange({ id, status: current }: Enquiry) {
         }
       } catch (error) {
         show(changeByColleague(error) ?? { status: stored });
+        // A refusal is about the session of whoever chose this, not about the next member's.
+        if (signedInAs(client) && !isSameMember()) throw new Error("Chosen by somebody else");
         throw error;
       }
     },

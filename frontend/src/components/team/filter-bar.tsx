@@ -8,7 +8,7 @@ import { saveFile } from "@/lib/save-file";
 import { fill } from "@/lib/text";
 import { courses, statuses } from "./options";
 import { Problem } from "./problem";
-import { signedInAs } from "./team-client";
+import { signedInAs, signOutKey } from "./team-client";
 
 const texts = team.filter;
 
@@ -33,8 +33,9 @@ export function FilterBar({
     mutationFn: async (shown: EnquiryFilter) => {
       const member = signedInAs(client);
       const download = await downloadEnquiries(shown);
-      // Whoever has signed out while it was loading does not want it on this computer any more.
-      if (member && signedInAs(client) === member) saveFile(download);
+      // Whoever signs out while it is loading does not want it on this computer any more.
+      const isLeaving = client.isMutating({ mutationKey: signOutKey }) > 0;
+      if (member && signedInAs(client) === member && !isLeaving) saveFile(download);
     },
   });
   return (

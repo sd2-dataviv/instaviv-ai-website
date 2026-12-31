@@ -27,6 +27,8 @@ export function signedInAs(client: QueryClient): string | undefined {
 /** Shows the enquiries to the member who has just signed in here. */
 export async function startSession(client: QueryClient, member: TeamMember) {
   await forgetOpenQuestion(client);
+  // A late refusal of what was asked before would look like the end of the new session.
+  client.removeQueries({ queryKey: enquiriesKey });
   client.setQueryData<Session>(sessionKey, { member, notice: null });
 }
 
