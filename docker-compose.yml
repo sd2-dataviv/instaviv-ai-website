@@ -1,0 +1,75 @@
+# Local development stack: website, team page and API on http://localhost:3000.
+#   docker compose up -d db          # database only, the apps run with uv and npm
+#   docker compose up --build        # full stack
+# Production adds docker-compose.prod.yml, see docs/RUNBOOK.md.
+name: instaviv-ai
+
+x-api: &api
+  image: instaviv-ai-api:${RELEASE:-dev}
+  build: ./backend
+  environment:
+    ENVIRONMENT: development
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
+    TEAM_URL: ${TEAM_URL:-http://localhost:3000}
+    ENQUIRY_RETENTION_DAYS: ${ENQUIRY_RETENTION_DAYS:-365}
+
+services:
+  db:
+    image: postgres:16-alpine
+    # Without these, errors in its log quote phone numbers: those of a row that was refused, and those
+    # in a command that somebody mistyped.
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}   # dev default only; set a real value outside local dev
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+    ports:
+      # 5432 is often taken by a local PostgreSQL, and Windows reserves many ports above 49151.
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # With an address, because inside the container PostgreSQL already answers while it is set up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Brings the database up to date and ends. The API starts only after that.
+  migrate:
+    <<: *api
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: instaviv-ai-web:${RELEASE:-dev}
+    build:
+      context: ./frontend
+      args:
+        API_URL: http://api:8000
+        NEXT_PUBLIC_SITE_URL: http://localhost:3000
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:

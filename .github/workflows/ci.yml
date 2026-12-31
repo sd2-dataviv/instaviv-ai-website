@@ -1,0 +1,208 @@
+name: CI
+
+# Third-party actions are pinned to full commit SHAs (tag in the trailing comment).
+# Update them with Dependabot/Renovate or by re-resolving the tag; never switch back to mutable tags.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: Detect project parts
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.check.outputs.backend }}
+      frontend: ${{ steps.check.outputs.frontend }}
+      e2e: ${{ steps.check.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: check
+        # Detect each part by its manifest only. A missing lockfile must FAIL the job below,
+        # never silently skip it.
+        run: |
+          flag() { if [ -e "$2" ]; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          flag backend backend/pyproject.toml
+          flag frontend frontend/package.json
+          flag e2e frontend/playwright.config.ts
+
+  backend:
+    name: Backend (lint, types, migrations, tests)
+    needs: detect
+    if: needs.detect.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app -d app_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://app:app@localhost:5432/app_test
+      TEST_DATABASE_URL: postgresql+asyncpg://app:app@localhost:5432/app_test
+      TEAM_URL: https://team.example.in
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require committed lockfile
+        run: |
+          if [ ! -f uv.lock ]; then
+            echo "::error file=backend/pyproject.toml::backend/uv.lock is missing. Run 'uv lock' and commit it."
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run ruff check --output-format=github .
+      - name: Ruff format check
+        run: uv run ruff format --check .
+      - name: Mypy
+        run: uv run mypy app tests
+      - name: Migrations apply cleanly
+        if: hashFiles('backend/alembic.ini') != ''
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Tests
+        run: uv run pytest --cov=app --cov-report=term-missing --cov-fail-under=80
+
+  frontend:
+    name: Frontend (lint, types, tests, build)
+    needs: detect
+    if: needs.detect.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require committed lockfile
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "::error file=frontend/package.json::frontend/package-lock.json is missing. Run 'npm install' and commit it."
+            exit 1
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Format check
+        run: npx prettier --check .
+      - name: Types of the API are up to date
+        run: npm run gen:types && git diff --exit-code -- src/lib/api/schema.ts
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test -- --run
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+
+  e2e:
+    # The images that go to the server, behind the Nginx configuration of the server.
+    name: Production images (browser tests, backup, hostnames)
+    needs: [detect, backend, frontend]
+    if: needs.detect.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - name: Install the browsers (Chrome, and the engine of Safari)
+        run: npx playwright install --with-deps chromium webkit
+        working-directory: frontend
+      - name: Build and start the images
+        run: bash deploy/test/stack.sh up
+      - name: Browser tests
+        run: npx playwright test
+        working-directory: frontend
+      - name: Nightly job and restore
+        run: bash deploy/test/stack.sh backup
+      # Last, because it uses up the request limits.
+      - name: What each hostname allows and refuses
+        run: bash deploy/test/stack.sh check
+      - name: Logs of the containers
+        if: failure()
+        run: bash deploy/test/stack.sh logs
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  security:
+    name: Security (secrets, dependency audit)
+    needs: detect
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Secret scan (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git /repo --redact --verbose
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: needs.detect.outputs.backend == 'true'
+      - name: Python dependency audit (pip-audit, incl. dev tools)
+        if: needs.detect.outputs.backend == 'true'
+        working-directory: backend
+        run: |
+          uv export --frozen --all-groups --no-hashes --format requirements-txt > /tmp/requirements.txt
+          uvx pip-audit -r /tmp/requirements.txt --no-deps --disable-pip
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.detect.outputs.frontend == 'true'
+        with:
+          node-version: 22
+      - name: npm audit (incl. dev tools)
+        if: needs.detect.outputs.frontend == 'true'
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  scripts:
+    name: Server scripts (ShellCheck, nightly job)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ShellCheck
+        run: shellcheck -x --source-path=SCRIPTDIR deploy/*.sh deploy/*/*.sh
+      - name: The nightly job stops at the first problem
+        run: bash deploy/test/nightly.test.sh

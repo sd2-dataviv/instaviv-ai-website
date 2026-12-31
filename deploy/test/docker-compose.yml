@@ -1,0 +1,39 @@
+# Used by stack.sh on top of the two real compose files: Nginx in a container instead of on the
+# server, and logs that also work on Docker Desktop. Paths start at the root of the repository.
+
+x-local-logs: &local-logs
+  logging: !override
+    driver: json-file
+
+services:
+  db:
+    <<: *local-logs
+  migrate:
+    <<: *local-logs
+  api:
+    <<: *local-logs
+    ports: !reset []
+  web:
+    <<: *local-logs
+    ports: !reset []
+
+  nginx:
+    # The version of Ubuntu 24.04.
+    image: nginx:1.24
+    command: ["sh", "/nginx.sh"]
+    volumes:
+      - ./deploy/nginx:/original:ro
+      - ./deploy/test/nginx.sh:/nginx.sh:ro
+    ports:
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8443:443"
+    healthcheck:
+      test: ["CMD", "service", "nginx", "status"]
+      interval: 2s
+      retries: 10
+    networks: [default, web]
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy

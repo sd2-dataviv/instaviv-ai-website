@@ -1,0 +1,67 @@
+# What is different in production. Both files are always used together. This line in the .env of the
+# server does that, so that plain `docker compose` commands are right:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+# Nginx on the server is the only way in (deploy/nginx). See docs/RUNBOOK.md and ADR-0006.
+
+x-hardened: &hardened
+  # The logs outlive the containers and are rotated with those of the server.
+  logging:
+    driver: journald
+  security_opt:
+    - no-new-privileges:true
+  # Several times what each of them needs. The other sites of the server must keep their share.
+  mem_limit: 512m
+
+x-api: &api
+  <<: *hardened
+  image: instaviv-ai-api:${RELEASE:?Set RELEASE in .env}
+  cap_drop: [ALL]
+  environment:
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql+asyncpg://app:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/app
+    TEAM_URL: ${TEAM_URL:?Set TEAM_URL in .env}
+
+services:
+  db:
+    <<: *hardened
+    environment:
+      # The administrator, for commands inside the container. The API uses the role "app".
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: app
+      # Damage on the disk stops the nightly backup, instead of getting into it unnoticed.
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - ./deploy/db/app-role.sh:/docker-entrypoint-initdb.d/app-role.sh:ro
+    ports: !reset []
+
+  # A step of its own: `docker compose run --rm migrate`, before the new version starts. If it fails,
+  # the old version simply keeps running.
+  migrate:
+    <<: *api
+    profiles: [release]
+
+  api:
+    <<: *api
+    depends_on: !override
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *hardened
+    image: instaviv-ai-web:${RELEASE:?Set RELEASE in .env}
+    cap_drop: [ALL]
+    # The pages are finished files. They stay up without the API, and a flaw in the website leads
+    # neither to the database nor around Nginx to the API.
+    depends_on: !reset {}
+    networks: [web]
+    build:
+      # Without API_URL: the website has no way to the API (ADR-0005).
+      args: !override
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:?Set NEXT_PUBLIC_SITE_URL in .env}
+        # May be empty, but somebody has to have decided it.
+        NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID?Set NEXT_PUBLIC_GA_ID in .env, empty for no analytics}
+        NEXT_PUBLIC_GTM_ID: ${NEXT_PUBLIC_GTM_ID?Set NEXT_PUBLIC_GTM_ID in .env, empty for none}
+
+networks:
+  web:
